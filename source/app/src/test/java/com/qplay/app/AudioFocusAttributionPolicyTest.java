@@ -24,6 +24,16 @@ import org.junit.Test;
  */
 public class AudioFocusAttributionPolicyTest {
 
+    @Test public void onlyFloatingDebugTtsRequestsLegacyNavigation() {
+        assertEquals(14, AudioFocusAttributionPolicy.navigationStream(TTS, 0, true));
+        assertEquals(-1, AudioFocusAttributionPolicy.navigationStream(TTS, 0, false));
+        assertEquals(-1, AudioFocusAttributionPolicy.navigationStream(TTS, 12, true));
+        for (int type : new int[]{0, 1, 2, AI_ASSISTANT, RING, NOTIFICATION, SYSTEM, MUSIC}) {
+            assertEquals(-1, AudioFocusAttributionPolicy.navigationStream(type, 0, true));
+        }
+        assertEquals("3_12_1", AudioFocusAttributionPolicy.focusKey(specFor(TTS)));
+    }
+
     private static final int MUSIC = 16;
     private static final int NOTIFICATION = 5;
     private static final int RING = 4;

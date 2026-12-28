@@ -183,8 +183,8 @@ android {
         applicationId = "com.qplay.app"
         minSdk = 16
         targetSdk = 36
-        versionCode = 152
-        versionName = "0.9.12-qidi.2"
+        versionCode = 153
+        versionName = "0.9.12-qidi.3"
         setProperty(
             "archivesBaseName",
             if (floatingWindow) "QPlay-${versionName}_floating"
@@ -200,6 +200,7 @@ android {
         // Store available locales in BuildConfig for runtime access
         // This is scanned at build time from values-XX directories
         buildConfigField("String", "AVAILABLE_LOCALES", "\"${availableLocales.joinToString(",")}\"")
+        buildConfigField("boolean", "QIDI_FLOATING", floatingWindow.toString())
         // QPlay replaces the phone protocol with ICCOA CarLink (Xiaomi CarWith), so the Android
         // Auto half of the codebase is dead weight at runtime. This flag lets the shared code —
         // chiefly AapService, which QPlay keeps only as the foreground keep-alive — skip the

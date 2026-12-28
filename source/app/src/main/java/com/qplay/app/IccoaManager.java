@@ -3875,14 +3875,34 @@ public class IccoaManager {
             // android.media.AudioAttributes 是 API 21 才有的类；老设备上保持既有行为（交回 SDK 默认）。
             if (android.os.Build.VERSION.SDK_INT < 21) return null;
             int t = type.getValue();
+            int usageOverride = guidanceUsageOverride();
             AudioFocusAttributionPolicy.Spec spec =
-                    AudioFocusAttributionPolicy.specFor(t, guidanceUsageOverride());
+                    AudioFocusAttributionPolicy.specFor(t, usageOverride);
             if (spec == null) return null;
             try {
                 android.media.AudioAttributes playback = new android.media.AudioAttributes.Builder()
                         .setUsage(spec.playbackUsage)
                         .setContentType(spec.playbackContentType)
                         .build();
+                int stream = spec.streamType;
+                int nav = AudioFocusAttributionPolicy.navigationStream(t, usageOverride,
+                        com.andrerinas.openheadunit.BuildConfig.DEBUG
+                                && com.andrerinas.openheadunit.BuildConfig.QIDI_FLOATING);
+                if (nav >= 0) {
+                    // 用车机的流类型映射生成播放属性，不再用 setUsage 覆盖映射结果。
+                    try {
+                        android.media.AudioAttributes mapped = new android.media.AudioAttributes.Builder()
+                                .setLegacyStreamType(nav).build();
+                        if (AudioFocusAttributionPolicy.acceptedGuidanceUsage(mapped.getUsage(), 0) != 0) {
+                            playback = mapped;
+                            stream = nav;
+                        } else {
+                            log("导航通道回退 legacy=" + nav + " mappedUsage=" + mapped.getUsage());
+                        }
+                    } catch (RuntimeException rejected) {
+                        log("导航通道回退 legacy=" + nav + " reason=" + rejected.getClass().getSimpleName());
+                    }
+                }
                 android.media.AudioAttributes focus = new android.media.AudioAttributes.Builder()
                         .setUsage(spec.focusUsage)
                         .setContentType(spec.focusContentType)
@@ -3891,9 +3911,10 @@ public class IccoaManager {
                 // INFO 级是硬要求 —— DiAuto 报告只收 INFO 以上。
                 log("音源身份 " + type + "：焦点(" + spec.focusGain + "," + spec.focusUsage + ","
                         + spec.focusContentType + ") 键=" + AudioFocusAttributionPolicy.focusKey(spec)
-                        + "，播放(" + spec.playbackUsage + "," + spec.playbackContentType + ")");
+                        + "，播放(" + playback.getUsage() + "," + playback.getContentType()
+                        + ") legacyStream=" + stream);
                 return new UCarCommon.AudioAttributes(
-                        playback, focus, spec.focusGain, spec.streamType);
+                        playback, focus, spec.focusGain, stream);
             } catch (Throwable t2) {
                 // 建不出来就退回 null = 本改动之前的行为，别让一个音频属性异常把整条会话带下去。
                 log("! 构造音频属性失败（退回 SDK 默认）: " + t2);

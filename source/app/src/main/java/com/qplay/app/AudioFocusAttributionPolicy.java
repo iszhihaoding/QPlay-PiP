@@ -108,6 +108,11 @@ public final class AudioFocusAttributionPolicy {
     /** 导航播报默认识别用的 usage；也是覆盖项没设置时的取值。 */
     public static final int DEFAULT_GUIDANCE_USAGE = USAGE_ASSISTANCE_NAVIGATION_GUIDANCE;
 
+    // 本车导航通道是 legacy stream 14，不是 Android 的 usage 14。显式 usage 覆盖仍优先。
+    static int navigationStream(int type, int usageOverride, boolean floatingDebug) {
+        return floatingDebug && type == TYPE_TTS && usageOverride == 0 ? 14 : -1;
+    }
+
     /**
      * 一个音源的身份：焦点三件套进 {@code getKey()} 和 {@code AudioFocusRequest}，播放三件套进
      * {@code AudioTrack}（决定音量带、路由与车机通道映射）。
