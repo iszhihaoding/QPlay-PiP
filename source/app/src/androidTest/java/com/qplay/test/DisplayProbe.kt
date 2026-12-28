@@ -1,15 +1,10 @@
 package com.qplay.test
 
 import android.app.Activity
-import android.app.ActivityOptions
 import android.app.Instrumentation
 import android.content.Intent
-import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
-import android.media.ImageReader
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
@@ -40,16 +35,14 @@ class DisplayProbe : Instrumentation() {
 
     override fun onStart() {
         val result = runCatching {
-            val reader = ImageReader.newInstance(1024, 600, PixelFormat.RGBA_8888, 3)
-            reader.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
             val dm = targetContext.getSystemService(DisplayManager::class.java)!!
-            val vd = dm.createVirtualDisplay("QPlayTest", 1024, 600, 160, reader.surface,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)!!
-            val id = vd.display.displayId
-            check(id != Display.DEFAULT_DISPLAY)
+            val id = dm.displays.first { it.displayId != Display.DEFAULT_DISPLAY }.displayId
             fun launchHome(displayId: Int) {
-                val intent = Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                targetContext.startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+                // Simulate the external launcher on the emulator. Projection launches remain unprivileged.
+                val command = "am start --display $displayId -n com.qplay.app.debug/com.andrerinas.openheadunit.main.MainActivity"
+                val output = android.os.ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(command))
+                    .bufferedReader().use { it.readText() }
+                Log.i("DisplayProbe", "home request display=$displayId: " + output.take(300))
                 awaitPage(MainActivity::class.java, displayId)
                 waitForIdleSync()
             }
@@ -68,8 +61,6 @@ class DisplayProbe : Instrumentation() {
             runOnMainSync { OwnScreenStart.start(movedHome, IcocaProjectionActivity.intent(movedHome)) }
             check(awaitPage(IcocaProjectionActivity::class.java, Display.DEFAULT_DISPLAY).taskId == mirror.taskId)
             Log.i("DisplayProbe", "PASS virtual=$id homeTask=${home.taskId} projectionTask=${mirror.taskId}")
-            vd.release()
-            reader.close()
         }
         val msg = result.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "PASS"
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
