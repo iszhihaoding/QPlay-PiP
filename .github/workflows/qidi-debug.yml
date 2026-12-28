@@ -1,0 +1,41 @@
+name: QPlay virtual display debug
+on:
+  push:
+    branches: [qidi-test]
+permissions:
+  contents: read
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - run: ./gradlew :app:assembleGithubDebug -Pfloating=true --stacktrace
+      - run: |
+          for apk in app/build/outputs/apk/github/debug/*.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+            sha256sum "$apk"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qidi-debug
+          path: source/app/build/outputs/apk/github/debug/*.apk
+          if-no-files-found: error
+      - run: ./gradlew :app:testGithubDebugUnitTest -Pfloating=true -Pandroid.enableJetifier=false --tests '*OwnScreenStartTest' --tests '*ScreenSizePolicyTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: source/app/build/test-results/testGithubDebugUnitTest/*.xml
