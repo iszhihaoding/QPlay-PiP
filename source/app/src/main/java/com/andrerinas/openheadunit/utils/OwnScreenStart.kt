@@ -1,9 +1,11 @@
 package com.andrerinas.openheadunit.utils
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Intent
 import android.os.Build
+import android.view.Display
 import com.qplay.app.DeviceDisplay
 
 /**
@@ -36,6 +38,17 @@ object OwnScreenStart {
         val target = if (Build.VERSION.SDK_INT >= 26) displayId.toString() else "implicit"
         val route = "$TAG: ${activity.javaClass.simpleName} callerDisplayId=$displayId " +
             "target=$screen launchDisplayId=$target"
+        val forward = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        if (Build.VERSION.SDK_INT >= 29 && displayId != Display.DEFAULT_DISPLAY) {
+            // Diagnostic only: the system still makes the final decision at startActivity.
+            val allowed = try {
+                activity.getSystemService(ActivityManager::class.java)
+                    ?.isActivityStartAllowedOnDisplay(activity, displayId, forward)?.toString() ?: "unknown"
+            } catch (error: RuntimeException) {
+                "unknown(${error.javaClass.simpleName})"
+            }
+            AppLog.i("$route allowedOnDisplay=$allowed")
+        }
         // Resolve once per switch. The application context on retry has no window of its own.
         val options = try {
             if (Build.VERSION.SDK_INT >= 26) {
@@ -45,7 +58,6 @@ object OwnScreenStart {
             AppLog.e("$route options failed: ${error.javaClass.simpleName}")
             return false
         }
-        val forward = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         return try {
             if (options == null) activity.startActivity(forward)
             else activity.startActivity(forward, options)
@@ -63,6 +75,11 @@ object OwnScreenStart {
                 AppLog.e("$route NEW_TASK failed: ${again.javaClass.simpleName}")
                 false
             }
+        } catch (denied: SecurityException) {
+            // Never switch to an implicit/default display after a refusal. Avoid logging Intent data.
+            val reason = if (denied.message?.contains("launchDisplayId") == true) "display" else "unknown"
+            AppLog.e("$route activity failed: SecurityException reason=$reason")
+            false
         } catch (other: RuntimeException) {
             AppLog.e("$route activity failed: ${other.javaClass.simpleName}")
             false

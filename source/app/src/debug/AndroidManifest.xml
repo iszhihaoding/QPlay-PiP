@@ -7,6 +7,10 @@
     <queries><provider android:authorities="com.byd.car.server.provider.CarServiceProvider" /></queries>
     <queries><package android:name="com.byd.clusterdebug" /></queries>
     <application android:label="QPlay (debug)" tools:replace="android:label">
+        <!-- Android 10 checks both directions on a virtual display owned by another app.
+             Opt in only for the floating debug build. Keep the projection non-exported. -->
+        <activity android:name=".main.MainActivity" android:allowEmbedded="${windowResizeable}" />
+        <activity android:name=".icoca.IcocaProjectionActivity" android:allowEmbedded="${windowResizeable}" />
         <!-- Debug-only IPC surfaces: HudStatusReceiver writes to DiCarServer's property provider and
              StandaloneHudDemoActivity drives Channel A by hand. Both are exported and guarded only by
              android.permission.DUMP, so neither may be promoted to src/main/AndroidManifest.xml. -->

@@ -29,6 +29,7 @@ class OwnScreenStartTest {
     private val calls = mutableListOf<Pair<Intent, Bundle?>>()
     private var id = Display.DEFAULT_DISPLAY
     private var refuse = false
+    private var denyDisplay = false
     private var rejectRetry = false
     private val caller = object : Activity() {
         override fun getDisplay(): Display? = app.getSystemService(DisplayManager::class.java)!!.getDisplay(id)
@@ -42,6 +43,7 @@ class OwnScreenStartTest {
         override fun startActivity(intent: Intent) = startActivity(intent, null)
         override fun startActivity(intent: Intent, options: Bundle?) {
             calls.add(intent to options)
+            if (denyDisplay) throw SecurityException("Permission Denial: with launchDisplayId=$id")
             if (refuse) throw IllegalArgumentException("There is no running activity in rootTask")
         }
         override fun getApplicationContext(): Context = object : ContextWrapper(app) {
@@ -82,6 +84,15 @@ class OwnScreenStartTest {
         rejectRetry = true
         assertFalse(OwnScreenStart.start(caller, intent))
         assertEquals(4, calls.size)
+        assertTarget(id)
+    }
+
+    @Test @Config(sdk = [29])
+    fun virtualDisplayDeniedDoesNotLaunchOnMain() {
+        id = ShadowDisplayManager.addDisplay("w620dp-h924dp-mdpi")
+        denyDisplay = true
+        assertFalse(OwnScreenStart.start(caller, intent))
+        assertEquals(1, calls.size)
         assertTarget(id)
     }
 
