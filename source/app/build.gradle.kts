@@ -193,7 +193,7 @@ android {
         // 清单里 application / 投屏页的 resizeableActivity 都取这个占位符（见文件头部说明）。
         manifestPlaceholders["windowResizeable"] = windowResizeable
         manifestPlaceholders["overrideLibraries"] = overrideLibraries
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.qplay.test.DisplayProbe"
         multiDexEnabled = true
         vectorDrawables.useSupportLibrary = true
 
