@@ -23,7 +23,9 @@ import com.andrerinas.openheadunit.main.MainActivity
 import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.OwnScreenStart
 import com.andrerinas.openheadunit.utils.SystemHome
+import com.qplay.app.DeviceDisplay
 import com.qplay.app.IccoaManager
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.launch
 
 /**
@@ -389,7 +391,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         AppLog.i("ICCOA projection: onStart ${Integer.toHexString(System.identityHashCode(this))}")
-        isForeground = true
+        foreground = WeakReference(this)
         // 回来先拿最后一帧占位：Surface 重建后内容是空白的，解码器要等手机推来下一个可解码帧才出画。
         val hasPlaceholder = showLastFramePlaceholder()
         // 「手机回桌面」那条路刻意退回文字遮罩：手机停在自己的 launcher 上几乎不出帧，
@@ -573,6 +575,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
      */
     override fun onResume() {
         super.onResume()
+        OwnScreenStart.logResumed(this)
         pageResumed = true
         com.qplay.app.floating.ProjectionRegistry.enter(this)
         // ★ 方控放行位置位只在本页可见期间：页面本身沉浸全屏，状态栏被位隐藏也看不见；
@@ -609,7 +612,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        isForeground = false
+        if (foreground?.get() === this) foreground = null
         // 页面不可见即撤掉占位图并断引用：会话可能在后台结束并 recycle 那张位图。
         hideLastFramePlaceholder(fade = false)
         // 投屏页的透明 system bar 只在本页可见期间有效，回桌面要还原成皮肤色。
@@ -755,8 +758,15 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
         /** Read by MainActivity to avoid stacking a second projection instance. */
         @Volatile
-        var isForeground: Boolean = false
-            private set
+        private var foreground: WeakReference<IcocaProjectionActivity>? = null
+
+        val isForeground: Boolean get() = foreground?.get() != null
+
+        // The old projection can still be STARTED on another display after the home task moved.
+        fun isForegroundOn(caller: android.app.Activity): Boolean {
+            val projection = foreground?.get() ?: return false
+            return !projection.isFinishing && DeviceDisplay.currentId(projection) == DeviceDisplay.currentId(caller)
+        }
 
         /** surfaceChanged 没来时的兜底绑定延时。 */
         private const val SURFACE_BIND_FALLBACK_MS = 1_500L

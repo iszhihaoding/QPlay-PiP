@@ -316,7 +316,7 @@ class MainActivity : BaseActivity() {
     private fun reopenProjectionIfSessionLive() {
         val bridge = App.provide(this).icocaBridge
         if (bridge.state.value.phase != IcocaBridge.Phase.Connected) return
-        if (IcocaProjectionActivity.isForeground) return
+        if (IcocaProjectionActivity.isForegroundOn(this)) return
         AppLog.i("MainActivity: launcher tap with a live session — reopening the projection")
         // The mirror is its own task; REORDER_TO_FRONT resumes the existing instance instead of
         // rebuilding it, which is what keeps the picture from starting over on black.
@@ -394,6 +394,7 @@ class MainActivity : BaseActivity() {
 
     private fun ensureIcocaStarted(): Boolean {
         val bridge = App.provide(this).icocaBridge
+        bridge.manager.setScreenHost(this)
         if (!icocaAllowed()) return false
         if (bridge.isStarted) {
             // 只刷新「等待热点 / 热点就绪」这个界面状态：**不自动起链**（起链会让 SDK 接管热点）。
@@ -492,7 +493,7 @@ class MainActivity : BaseActivity() {
                     }
                     if (phase != IcocaBridge.Phase.Connected) return@collect
                     if (previous == IcocaBridge.Phase.Connected) return@collect
-                    if (IcocaProjectionActivity.isForeground) return@collect
+                    if (IcocaProjectionActivity.isForegroundOn(this@MainActivity)) return@collect
                     AppLog.i("ICCOA: phone connected ($previous -> $phase) — opening projection")
                     OwnScreenStart.start(this@MainActivity, IcocaProjectionActivity.intent(this@MainActivity))
                 }
@@ -1084,6 +1085,7 @@ class MainActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        OwnScreenStart.logResumed(this)
         setFullscreen()
 
         checkSetupFlow()

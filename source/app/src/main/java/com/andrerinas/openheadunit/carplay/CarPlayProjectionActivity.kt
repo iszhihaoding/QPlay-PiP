@@ -140,6 +140,7 @@ class CarPlayProjectionActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        OwnScreenStart.logResumed(this)
         com.qplay.app.floating.ProjectionRegistry.enter(this)
     }
 

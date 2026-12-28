@@ -1,5 +1,6 @@
 package com.qplay.app;
 
+import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
@@ -13,6 +14,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
+import android.view.Display;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceView;
@@ -29,6 +31,7 @@ import com.ucar.vehiclesdk.UCarCommon;
 import com.ucar.vehiclesdk.UCarConfig;
 import com.ucar.vehiclesdk.audio.UCarAudioManager;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Random;
@@ -1473,6 +1476,22 @@ public class IccoaManager {
     // 灌进去的那份」不一致时，重连必须拆 SDK 重新 init —— 否则 start() 的 reAdvertise 分支
     // 只是拿旧 config 重播（SYSTEM 档转过屏幕再连、却还是老方向，根因就在这里）。
     private volatile int initCanvasW = 0, initCanvasH = 0;
+    private volatile int initDisplayId = Display.DEFAULT_DISPLAY;
+    private volatile WeakReference<Activity> screenHost = new WeakReference<>(null);
+
+    /** Measure the launcher's window only. Never hand an Activity to the long-lived SDK. */
+    public void setScreenHost(Activity host) {
+        screenHost = new WeakReference<>(host);
+    }
+
+    private Context screenContext() {
+        Activity host = screenHost.get();
+        if (host != null && !host.isFinishing() && android.os.Build.VERSION.SDK_INT >= 26
+                && !host.isDestroyed() && DeviceDisplay.currentId(host) != Display.DEFAULT_DISPLAY) {
+            return host;
+        }
+        return appCtx;
+    }
 
     /** init 时真正灌进 UCarConfig 的逻辑 DPI（0 = 自动）；变化即视为配置过期需重 init。 */
     private volatile int initDpi = 0;
@@ -1532,7 +1551,8 @@ public class IccoaManager {
      *              此时 screenW/H 还带着旧档的缩放结果，原样短路会让新档回不到原生基准）
      */
     public void remeasureScreenSize(boolean force) {
-        int[] size = DeviceDisplay.realSizePx(appCtx);
+        Context screen = screenContext();
+        int[] size = DeviceDisplay.realSizePx(screen);
         if (size[0] <= 0 || size[1] <= 0) {
             log("! 屏幕分辨率重量失败（窗口未 attach？）—— 沿用上一次的有效值 "
                     + screenW + "x" + screenH);
@@ -1540,7 +1560,8 @@ public class IccoaManager {
         }
         int orientation = new Settings(appCtx).getScreenOrientation().getValue();
         int[] reported = ScreenSizePolicy.reported(size[0], size[1], orientation);
-        if (!force && reported[0] == screenW && reported[1] == screenH) return;   // 没变就别刷、也别刷日志
+        if (!force && reported[0] == screenW && reported[1] == screenH
+                && initDisplayId == screenDisplayId()) return;
         log("屏幕分辨率（重量" + (force ? "·强置" : "") + "）= " + reported[0] + "x" + reported[1]
                 + "（方向档 " + orientation + "）");
         setScreenSize(reported[0], reported[1]);
@@ -1555,14 +1576,20 @@ public class IccoaManager {
      * 把两个字段递过去。横竖互换、分辨率变化（换屏 / 改显示大小）都算「不一致」。
      */
     private boolean canvasStale() {
-        return ScreenSizePolicy.needsRenegotiation(screenW, screenH, initCanvasW, initCanvasH)
+        return initDisplayId != screenDisplayId()
+                || ScreenSizePolicy.needsRenegotiation(screenW, screenH, initCanvasW, initCanvasH)
                 || dpiStale();
+    }
+
+    private int screenDisplayId() {
+        Context screen = screenContext();
+        return screen instanceof Activity ? DeviceDisplay.currentId((Activity) screen) : Display.DEFAULT_DISPLAY;
     }
 
     /** 用户改过投屏 DPI（init 时灌进 UCarConfig 的有效值变了）→ 重连要完整重 init 才生效。 */
     private boolean dpiStale() {
         int now = castDpi() > 0 ? clamp(castDpi(), 110, 640)
-                : clamp(DeviceDisplay.logicalDpi(appCtx), 120, 640);
+                : clamp(DeviceDisplay.logicalDpi(screenContext()), 120, 640);
         return now != initDpi;
     }
 
@@ -2299,6 +2326,9 @@ public class IccoaManager {
         // （平板上没有会话，跟会话跑的那条 start() 永远不会触发）。没设开关时本调用什么都不做。
         dayNight.startStandaloneIfRequested();
         startLocationFeed();
+        if (initDisplayId != Display.DEFAULT_DISPLAY || screenDisplayId() != Display.DEFAULT_DISPLAY) {
+            remeasureScreenSize();
+        }
         if (sdkInitialized && adapter != null) {
             // 画布过期（停机期间转过屏幕 / 改过方向设置）时，helper 会拆 SDK 并完整重init。
             if (renegotiateIfStale("start() 画布变化")) return;
@@ -2359,6 +2389,9 @@ public class IccoaManager {
         // 「需重谈」。
         initCanvasW = screenW;
         initCanvasH = screenH;
+        initDisplayId = screenDisplayId();
+        log("QPlay/Screen: ICCOA init displayId=" + initDisplayId + " canvas=" + screenW + "x" + screenH
+                + " dpi=" + initDpi);
         initSdk(config);
     }
 
@@ -3885,8 +3918,9 @@ public class IccoaManager {
         // <b>物理</b>密度（每英寸真实像素数）。以前是反的 —— dpi 写死 320、realDpi 却传了
         // 逻辑密度 densityDpi —— 手机端据此算出的缩放系数与物理像素对不上，画面要么被拉伸
         // 要么偏小。两者都从 DeviceDisplay 运行时取，取不到就如实记一条日志。
-        int logicalDpi = DeviceDisplay.logicalDpi(appCtx);
-        int physicalDpi = DeviceDisplay.physicalDpi(appCtx);
+        Context screen = screenContext();
+        int logicalDpi = DeviceDisplay.logicalDpi(screen);
+        int physicalDpi = DeviceDisplay.physicalDpi(screen);
         if (logicalDpi <= 0 || physicalDpi <= 0) {
             log("! 屏幕密度未取到（logical=" + logicalDpi + " physical=" + physicalDpi
                     + "）→ 按下限 120 上报，画面缩放可能与实机不符");
@@ -4121,8 +4155,9 @@ public class IccoaManager {
         if (screenW <= 0 || screenH <= 0) return;
         int longSide = Math.max(screenW, screenH);
         if (longSide == target) return;
-        if (longSide < target && com.qplay.app.DeviceProfiles.resolve(appCtx).getResolutionNoUpscale()) {
-            log("分辨率档 = " + target + "，面板长边 " + longSide + " 已小于档位 → profile 不升采样，保持原生");
+        if (longSide < target && (screenDisplayId() != Display.DEFAULT_DISPLAY
+                || com.qplay.app.DeviceProfiles.resolve(appCtx).getResolutionNoUpscale())) {
+            log("分辨率档 = " + target + "，面板长边 " + longSide + " 已小于档位 → 不升采样，保持原生");
             return;
         }
         int oldW = screenW, oldH = screenH;

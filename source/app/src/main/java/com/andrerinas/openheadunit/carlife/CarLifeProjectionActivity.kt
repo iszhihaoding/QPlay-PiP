@@ -211,6 +211,7 @@ class CarLifeProjectionActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        OwnScreenStart.logResumed(this)
         // 通道跟随启动页偏好；无线档只需保持发现，有线档等 AOA 泵。
         val wireless = !App.provide(this).settings.carlifeWired
         CarLifeManager.ensureWirelessScanning(wireless)

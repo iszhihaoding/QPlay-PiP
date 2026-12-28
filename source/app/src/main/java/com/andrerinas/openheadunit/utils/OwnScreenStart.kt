@@ -1,7 +1,10 @@
 package com.andrerinas.openheadunit.utils
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.Intent
+import android.os.Build
+import com.qplay.app.DeviceDisplay
 
 /**
  * 在自己应用内部「切屏」而不重建目标页 —— 移植自 DiPlay 的 `OwnScreenStart` 用法
@@ -29,24 +32,44 @@ object OwnScreenStart {
      */
     fun start(activity: Activity, intent: Intent): Boolean {
         val screen = intent.component?.className?.substringAfterLast('.') ?: "screen"
+        val displayId = DeviceDisplay.currentId(activity)
+        val target = if (Build.VERSION.SDK_INT >= 26) displayId.toString() else "implicit"
+        val route = "$TAG: ${activity.javaClass.simpleName} callerDisplayId=$displayId " +
+            "target=$screen launchDisplayId=$target"
+        // Resolve once per switch. The application context on retry has no window of its own.
+        val options = try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+            } else null
+        } catch (error: RuntimeException) {
+            AppLog.e("$route options failed: ${error.javaClass.simpleName}")
+            return false
+        }
         val forward = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         return try {
-            activity.startActivity(forward)
+            if (options == null) activity.startActivity(forward)
+            else activity.startActivity(forward, options)
+            AppLog.i("$route activity launch requested")
             true
         } catch (refused: IllegalArgumentException) {
-            AppLog.w("$TAG: opening $screen refused (${refused.message?.lineSequence()?.firstOrNull()}); retrying in a new task")
+            AppLog.w("$route activity refused: ${refused.javaClass.simpleName}, retry NEW_TASK")
             try {
-                activity.applicationContext.startActivity(
-                    Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+                val retry = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (options == null) activity.applicationContext.startActivity(retry)
+                else activity.applicationContext.startActivity(retry, options)
+                AppLog.i("$route NEW_TASK launch requested")
                 true
             } catch (again: RuntimeException) {
-                AppLog.e("$TAG: opening $screen in a new task failed", again)
+                AppLog.e("$route NEW_TASK failed: ${again.javaClass.simpleName}")
                 false
             }
         } catch (other: RuntimeException) {
-            AppLog.e("$TAG: opening $screen failed", other)
+            AppLog.e("$route activity failed: ${other.javaClass.simpleName}")
             false
         }
+    }
+
+    fun logResumed(activity: Activity) {
+        AppLog.i("$TAG: ${activity.javaClass.simpleName} resumed actualDisplayId=${DeviceDisplay.currentId(activity)} taskId=${activity.taskId}")
     }
 }

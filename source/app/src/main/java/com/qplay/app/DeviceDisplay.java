@@ -1,5 +1,6 @@
 package com.qplay.app;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
@@ -38,6 +39,18 @@ public final class DeviceDisplay {
     public static final int NOT_READY = 0;
 
     private DeviceDisplay() { }
+
+    /** Always resolve from the live window. A launcher can move an existing task between displays. */
+    public static int currentId(Activity activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return Display.DEFAULT_DISPLAY;
+        try {
+            Display display = displayOf(activity);
+            if (display != null && display.isValid()) return display.getDisplayId();
+        } catch (RuntimeException ignored) {
+            // Window detached or virtual display removed during the lookup.
+        }
+        return Display.DEFAULT_DISPLAY;
+    }
 
     /**
      * 当前显示器的像素尺寸，<b>不</b>做横竖屏归一（宽就是宽、高就是高）。
